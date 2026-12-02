@@ -1,48 +1,33 @@
-name: Build Android
-
+name: Build Android Local AI
 on:
   workflow_dispatch:
   push:
     branches: [main]
-
 jobs:
   build:
     runs-on: ubuntu-latest
-
     steps:
       - uses: actions/checkout@v4
-
       - name: Extract ZIP
         run: unzip -o AFMPlus.zip
-
-      - name: Fix Java and Kotlin
-        run: |
-          cat >> AFMPlus/app/build.gradle <<'EOF'
-
-          android {
-              compileOptions {
-                  sourceCompatibility JavaVersion.VERSION_17
-                  targetCompatibility JavaVersion.VERSION_17
-              }
-              kotlinOptions {
-                  jvmTarget = '17'
-              }
-          }
-          EOF
-
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
-
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-
+      - name: Build native AI engine
+        run: |
+          sdkmanager 'ndk;27.2.12479018'
+          git clone --depth 1 --branch b5046 https://github.com/ggml-org/llama.cpp.git /tmp/llama
+          cmake -S /tmp/llama -B /tmp/llama-build -G Ninja -DCMAKE_TOOLCHAIN_FILE="$ANDROID_HOME/ndk/27.2.12479018/build/cmake/android.toolchain.cmake" -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-30 -DANDROID_STL=c++_static -DBUILD_SHARED_LIBS=OFF -DGGML_OPENMP=OFF -DGGML_NATIVE=OFF -DLLAMA_CURL=OFF -DCMAKE_BUILD_TYPE=Release
+          cmake --build /tmp/llama-build --target llama-cli -j 2
+          mkdir -p AFMPlus/app/src/main/jniLibs/arm64-v8a
+          cp /tmp/llama-build/bin/llama-cli AFMPlus/app/src/main/jniLibs/arm64-v8a/libafm_llama.so
       - name: Build APK and AAB
         working-directory: AFMPlus
         run: gradle assembleDebug bundleRelease
-
       - uses: actions/upload-artifact@v4
         with:
           name: Android-build
